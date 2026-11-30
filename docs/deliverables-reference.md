@@ -370,9 +370,31 @@ Step 2 的主体产物就是业务代码本身与三类测试（单元 / API 集
 - **作用**：verify=interactive/human 的项在静态验收判不了，由 reviewer 在新上下文里真操作浏览器后回填结论；`fh review-pack` 打包待审项与其产物的 SHA-256，`fh review-merge` 合并时逐个校验哈希——审查之后代码被改过一个字节，旧结论立刻作废。
 - **包内每项的字段**：item id、要执行的 `assert.steps` 与 `expect`、被审产物清单 `[{path, sha256}]`；**reviewer 回填**：`score`（0/0.5/1）、结论说明与新证据路径。合并被拒的常见原因：哈希不一致、结论与分数矛盾、证据缺失。
 
+### `replan-decisions.json`（改标准的议事记录）
+
+- **路径**：`.harness/tasks/<f>/replan-decisions.json`；**谁写**：planner；**何时**：eval fail/veto 后、remediate 之前。
+
+它存在的原因：验收挂了有两种病因——代码没做好（走 remediate 改代码），和**标准本身有问题**（写得含糊没法判、漏了一类缺陷）。最先发现标准问题的是判分的 evaluator，它可以在 judge 证据里附 `rubricRefinementSuggestions`（编号 RS-n，含 problem 与 suggestion）。内核把建议收进待答复清单；**只要还有没答复的建议，remediate 被直接拦住**，planner 必须先在这个文件里逐条表态：
+
+真实格式（notice-list 的实际记录）：
+
+```json
+[
+  { "id": "RS-1", "decision": "accepted", "note": "RB-6 now names 375px and 1280px and the scrollWidth > clientWidth measurement (H-UI-6.4)." }
+]
+```
+
+| 字段 | 含义 |
+| :--- | :--- |
+| `id` | 建议编号 RS-n，与 evaluator 证据里的建议一一对应 |
+| `decision` | 只能 `accepted` / `rejected` |
+| `note` | 理由；**rejected 不写理由不算数**，内核在 `fh replan-done` 时打回 |
+
+planner 把 accepted 的建议改进 rubric.json 后跑 `fh replan-done`，内核当场验三件事：每条建议都有答复、覆盖门禁仍达标、新 rubric 与 clarify 锁定的 baseline 比对**没有放松**（删 essential/pitfall、降级都算放松，放松必须有人类确认标记）。全过才记 `replanned` 事件并放行 remediate。一句话：**它是「改考卷」的议事记录——谁提议、批没批、为什么，全程留痕**；没有它，中途改 rubric 就是无痕改卷。
+
 ### 返修产物
 
-fail/veto 后走 `replan → remediate`：replan 的标准变更记录在 `replan-decisions.json`（notice-list 示例里有真实一份），返修以定向提交落盘（如 `fix(RB-27)`），只改被否的项指向的代码，不顺手重构。
+remediate 的返修以定向提交落盘（如 `fix(RB-27)`），只改被否的项指向的代码，不顺手重构。
 
 ---
 
