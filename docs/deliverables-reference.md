@@ -413,15 +413,30 @@ evaluator 看产品写 ──→ evaluation/judge-rb-*.json（原料 2）
 
 ### `.harness/project-rules.json`
 
-- **谁写**：`fh learn` 从历史失败报告里提炼、经人采纳后落盘；**作用**：项目级永久红线，之后每个功能的验收自动带上，不再只靠单个 rubric 记得写。
+- **谁写**：`fh learn` 从全部功能的历史失败报告里提炼出重复犯的错误类别，先以提案形式存在 `.harness/learnings.json`；人（orchestrator 角色）执行 `fh learn adopt <L-id>` 采纳后才落盘生成本文件——**从没采纳过，这个文件就不存在**，这也是它平时看不到的原因。
+- **作用**：项目级永久红线。每次 eval 时内核把它合并进**当前功能的 rubric** 一起判，命中即 veto，不再靠单个功能的 rubric 记得写。
 
-结构示意：数组元素与 rubric item 同形（kind/pattern/path 等检查定义），另加：
+真实格式（顶层是 `{ "items": [...] }`，例子取自测试用例的实际写入）：
+
+```json
+{
+  "items": [
+    { "id": "PR-1", "level": "pitfall", "kind": "grep", "path": "src", "pattern": "console\\.log",
+      "expect": "absent", "description": "No console.log left in shipped code",
+      "source": "L-9f3ac2 grep:absent:console\\.log" }
+  ]
+}
+```
 
 | 字段 | 含义 |
 | :--- | :--- |
-| `id` | `PR-n` 项目规则编号（由失败签名哈希生成，同一坑只生成一条） |
-| `source` | 出处：哪份失败报告的哪个项提炼而来，可追溯 |
-| 其余检查字段 | 与 rubric pitfall 项相同，命中即 veto |
+| `id` | `PR-n`，采纳时按已有条数顺序编号（PR-1、PR-2…）；内核校验必须以 `PR-` 开头 |
+| `level` | **只能是 `pitfall`**——项目规则只许否决、不许计分，写别的校验直接报错 |
+| `kind` | **只能是确定性四种**：`grep` / `command` / `scan` / `verify`；不许 judge（项目红线必须机器可判，不能靠 AI 意见） |
+| 检查字段 | 与 rubric item 同形：grep 用 `path`/`pattern`/`expect`，command 用 `command`，scan 用 `dimension`/`minScore`，verify 用 `check` |
+| `description` | 这条红线防的是什么（从原失败项继承） |
+| `source` | 出处：提炼它的 learnings 提案 id（`L-<失败签名哈希>`）+ 失败签名——哪类失败、犯过几次都可回溯到 learnings.json 与原始报告 |
+| （加载时附加） | 内核读取时强制 `weight: 1` 并标记 `projectRule: true`，不需要也不应该手写进文件 |
 
 ### `.harness/overview/`（长期记忆）
 
