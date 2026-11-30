@@ -199,6 +199,7 @@ items 字段：
 | `id` | RB 编号，唯一 |
 | `requirement` | 验哪条 REQ（覆盖门禁靠它算分母） |
 | `designRef` | （可选）实际验的是哪个 DES；只挂它不挂 REQ 的项不许是 essential |
+| `origin` | （可选，v0.15）这条检查的出处：`user` 用户亲口要的 / `planner` 模型从 REQ 推导的 / `evaluator` 经 replan 建议进入的 / `human` 人手加的；不写按「未标记」处理 |
 | `layer` | `L1-function` 功能 / `L2-robustness` 健壮与红线 / `L3-ui` 界面 / `L4-interaction` 交互；首段决定层权重桶 |
 | `level` | `essential` 核心（得 0 或未验证 = 一票否决）/ `important` 计分 / `optional` 可选 / `pitfall` 红线哨兵（1=干净、0=踩线即否决，不计分） |
 | `kind` | 判定方式：`command` 跑命令 / `grep` 查文本 / `file` 查文件 / `verify` 读 verify 记录 / `scan` 代码扫描 / `judge` AI 裁判看证据 |
@@ -212,6 +213,8 @@ items 字段：
 | `dimension` / `minScore` | kind=scan 时：扫哪个维度、最低分 |
 | `description` | 这条查什么的人话；judge 项里它常就是判分标准本身 |
 | `weight` | 层内加权分的份额：层分 = Σ(得分×weight) ÷ Σ(weight)（只算已验证的非 pitfall 项）；救不了 veto——essential 得 0 照样判死；不写时按 level 给默认值（essential 1 / important 0.7 / optional 0.3 / pitfall 0.9） |
+
+> **标准要不要人审？审哪几条？** 标准主体是模型生成的（人确认的是 REQ，items 是 planner 推导的），逐条审 38 条不现实。审核面被收敛成一小份清单：`fh clarify-done` 时内核会打印 **origin 审核清单**——`origin` 为 `planner` 或未标记的 essential/pitfall 条目，也就是「模型私加的、又能一票否决的」那几条，人只需看这几条。用户亲口要的（user）、人手加的（human）、经 replan 答复过的（evaluator）核心项不重复审。为什么这套设计成立、有哪些已知逻辑漏洞（如 origin 是自报的、REQ 编译误读是全链最薄一环），完整论证在 [SPEC §6.8](../SPEC.md)。
 
 ### `e2e-cases.json`
 

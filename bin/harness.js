@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { DEFAULT_CONFIG, HARNESS_DIR, configPath, featureDir, harnessDir, loadConfig } from '../src/config.js';
 import { createState, loadState, saveState, record, withLock } from '../src/state.js';
-import { loadRubric, rubricPath, purityFindings } from '../src/rubric.js';
+import { loadRubric, rubricPath, purityFindings, originAuditSurface } from '../src/rubric.js';
 import { evaluateRubric, writeReport, runGateCommands } from '../src/evaluate.js';
 import { buildReviewPackage, writeReviewPackage, loadReviewConclusions, mergeReview } from '../src/review.js';
 import { nextAction, applyEvaluation, checkCoverage, VERDICT_ROUTES } from '../src/orchestrate.js';
@@ -396,9 +396,11 @@ async function cmdClarifyDone() {
     state.rubricHash = rubricFingerprint(root, feature);
     record(state, { event: 'clarify-done', tasks: state.tasks.length });
     saveState(root, state);
-    const sink = purityFindings(loadRubric(root, feature)).filter((f) => f.severity === 'sink');
-    print({ ok: true, feature, tasks: state.tasks.length, puritySink: sink },
-      `Clarification locked for "${feature}": rubric coverage OK, ${state.tasks.length} task(s) queued. Phase -> implement.${sink.length ? `\nPurity report (not blocking): ${sink.length} sink suggestion(s) — design/test text still inside requirement sentences:\n${sink.map((f) => `  - ${f.id} ${f.rule}: ${f.fragment} — ${f.action}`).join('\n')}` : ''}`);
+    const rubric = loadRubric(root, feature);
+    const sink = purityFindings(rubric).filter((f) => f.severity === 'sink');
+    const audit = originAuditSurface(rubric);
+    print({ ok: true, feature, tasks: state.tasks.length, puritySink: sink, originAudit: audit },
+      `Clarification locked for "${feature}": rubric coverage OK, ${state.tasks.length} task(s) queued. Phase -> implement.${sink.length ? `\nPurity report (not blocking): ${sink.length} sink suggestion(s) — design/test text still inside requirement sentences:\n${sink.map((f) => `  - ${f.id} ${f.rule}: ${f.fragment} — ${f.action}`).join('\n')}` : ''}${audit.length ? `\nOrigin audit (not blocking): ${audit.length} core item(s) the planner derived or left unmarked — the few a human should eyeball, since they can veto a delivery:\n${audit.map((a) => `  - ${a.id} (${a.level}, origin: ${a.origin})${a.requirement ? ` ${a.requirement}` : ''}${a.description ? ` — ${a.description}` : ''}`).join('\n')}` : ''}`);
   });
 }
 

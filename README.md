@@ -84,7 +84,7 @@ Every stage in ShipProof has a **fixed role boundary** and produces **verifiable
 - `rubric.json` — layered items (`essential` vetoes, `pitfall` red lines, `weight` = share of the layer score) + `designRefs` + `qualityWaivers` + `e2eCategories`
 - `pages.json` (pages the browser walkthrough must visit) + `e2e-cases.json` (categorized, denominator-controlled E2E cases)
 
-**Gate to Step 2:** coverage + purity gates pass and the rubric baseline is snapshotted — from here the standard can only get stricter, and loosening it needs your explicit approval.
+**Gate to Step 2:** coverage + purity gates pass and the rubric baseline is snapshotted — from here the standard can only get stricter, and loosening it needs your explicit approval. Locking also prints the **origin audit list**: every item carries an `origin` mark (`user` / `planner` / `evaluator` / `human`), and the core items the planner derived on its own are listed for your eyeball check — the standard is mostly model-written, so the few model-added items that can veto a delivery are the ones a human actually reviews ([why this works, and its known loopholes](./SPEC.md)).
 
 ### Step 2 — Isolated Build (`implement` · Developer 🤖)
 

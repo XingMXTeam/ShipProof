@@ -310,14 +310,55 @@ rubric `items` 的 `requirement` 字段仍指向 REQ；如某项实际验的是�
 | RQ-L6 | 技术项出现在 REQ 中但 `constraints` 未标注类别/理由/批准记录 | 停 clarify，等补标注或下沉 |
 | RQ-L7 | DES 未标注 `serves`，或 rubric essential 项只挂 DES 未挂 REQ | 报告孤儿设计/越级检查项，阻断锁定 |
 
+#### 6.7 items 出处标记（origin）：标准是谁加的，要能查
+
+§6.1–6.6 管的是 REQ 这一层的纯度，但判卷的实际条目是 rubric items，而 items 的主体是 planner（模型）从 REQ 推导出来的——人确认的是 REQ 粒度，items 粒度此前没有任何出处记录：哪条是用户亲口要的、哪条是模型自作主张加的，事后无从分辨。v0.15 给每个 item 增设可选字段 `origin`：
+
+| 取值 | 含义 | 进入方式 |
+| :--- | :--- | :--- |
+| `user` | 用户在澄清中亲口要了这条检查 | planner 依据 answers 原话标注 |
+| `planner` | planner 从某条 REQ 推导出的检查 | planner 写 rubric 时标注 |
+| `evaluator` | evaluator 在验收中发现标准缺口、经 refinement 建议提出 | replan 采纳后由 planner 标注 |
+| `human` | 人手工添加的检查 | 添加者标注 |
+
+规则：取值非法时 `validateRubric` 直接报错；字段缺失（v0.15 之前的 rubric）按「未标记」处理，向后兼容。replan 中因 evaluator 建议新增或改动的 item 必须标 `evaluator`，与 replan-decisions 的答复互相印证。
+
+#### 6.8 审核面：为什么这套设计成立，以及它的逻辑漏洞
+
+先把话说死：**这套设计不声称「标准是对的」，它声称的是「标准是可审计、可纠正的」。** 标准的正确性无法被证明——它不是数学命题。能做的是让标准出错时满足四个条件，整套设计就是为这四个条件服务的：
+
+1. **错误可定位**：每条 item 必须挂在一条 REQ 上，REQ 必须出自用户确认过的澄清稿（answers 原话留存）。审一条标准先问「它验的是用户哪句话」，挂不上链的条目就是无出处私货。
+2. **错误有界**：能一票否决交付的只有 essential 与 pitfall 两类，数量天然是少数。§6.7 的出处标记把人的审核面进一步收敛到其中「planner 推导的 + 未标记的」那几条——`clarify-done` 时内核把这份清单打印出来（`originAuditSurface`，只报告不阻断，与 sink 建议同一哲学）。用户亲口要的、人手加的、经 replan 答复过的核心项不再重复审：它们已经各自过了一个人类检查点。
+3. **错误可纠正且纠正留痕**：标准冻结后只紧不松（baseline 比对），每次变更走 replan-decisions 的提议—答复制；反复出现的失败经 `fh learn` 升格为项目红线，同样要人采纳。
+4. **错误不被自证放大**：写标准的人（planner）不判卷，判卷的人（evaluator）不写实现，写实现的人（developer）看不到评分细则——角色隔离保证任何一方的错误不会自己证明自己对。
+
+**已知逻辑漏洞（逐条列明，不藏）**：
+
+| # | 漏洞 | 缓解 | 残余风险 |
+| :--- | :--- | :--- | :--- |
+| 1 | **origin 是自报的**：planner 可以把自己推导的条目标成 `user` 来逃避审核面，内核无法验证作者身份 | 只有 planner 角色能写 rubric（角色包隔离）；标 `user` 等于声称「用户原话里有这句」，与 answers.md 抽查比对即可拆穿；replan 与复盘时可追溯到具体条目 | 这是「记录 + 可追责」，不是密码学证明。与本系统其他自报点（如 judge 证据由 evaluator 自写）同一信任模型，靠交叉校验而非单点诚实 |
+| 2 | **REQ 编译误读**：追溯链的锚是 REQ，而 REQ 是 planner 从用户原话编译的；编译时理解错，后面每条 item 都会忠实地挂在一条错的 REQ 上，追溯性反而给错误背书 | `--prd` 导入原文一字不改；answers 原话留存，确认时可逐条比对；纯度 lint 只管形式 | **这是全链最薄的一环**：语义误读目前只能靠人确认 REQ 时发现，没有机器手段 |
+| 3 | **level 标注绕审**：把一条实际关键的检查标成 important，它就不进审核面 | 覆盖门禁保证每条 REQ 至少一条 essential；policy 配额约束每层数量 | 「哪条该当 essential」仍是 planner 的判断，门禁管数量不管选择 |
+| 4 | **人类确认形式化**：clarify 确认、replan 答复、learn 采纳都假设人真的看了；人若无脑点过，全部人类注入点都是空的 | 把要看的量压到最小（审核面收敛）、把不看的后果摆到眼前（veto 清单、未答复建议拦截 remediate） | 系统能降低认真看的成本，不能代替人看。这是任何 human-in-the-loop 设计的共同上限 |
+| 5 | **双模型共同盲区**：挑错通道（evaluator 提建议、planner 答复）两端都是模型，可能共享同类误解，对系统性误读挑不出错 | 元评估用人类已知的事故样本校准整套标准的分辨力；最终签字与升格采纳是人 | 事故样本集本身覆盖不到的盲区，仍会漏 |
+| 6 | **未标记的历史 rubric**：老 rubric 的核心项全部按「未标记」进入审核面，清单偏长 | 方向是保守的（多审而非漏审）；新 rubric 按 §6.7 标注后自然收敛 | 一次性成本，随 rubric 更新消失 |
+
+结论：这套设计的正确性不来自生成者的聪明，来自**每一处标准都有出处、每一次变更都有记录、每一个能一票否决的条目都有一个具名的人类检查点**。漏洞 2 与 4 是结构性的，只能缓解不能消除——把它们写在这里，本身就是设计的一部分：用的人知道边界在哪，才不会把「可审计」误当成「不会错」。
+
 > 落地状态：已实现（v0.14）。纯度 lint 在 `src/prd.js`（`lintRequirementPurity`，随 `analyzePrd` 在 `--prd` 导入时报告并存入 `state.prd.purityFindings`，原文一字不改）；`designRefs` / `constraints` / `designRef` 的形状校验在 `src/rubric.js` 的 `validateRubric`；阻断半（RQ-L6 未批准约束、RQ-L7 essential 只挂 DES）经 `purityGaps` 接入 `checkCoverage` 门禁，clarify-done 锁定时 sink 建议只报告不阻断。真实案例（Atoms F3 六条 REQ 的逐条拆解与改写）见 `docs/cases/atoms-f3-req-layering.md`。
+>
+> v0.15 增补：`origin` 出处标记与审核面已实现——`ORIGINS` 枚举与形状校验在 `src/rubric.js` 的 `validateRubric`，`originAuditSurface` 输出审核清单，`fh clarify-done` 锁定时打印（只报告不阻断）；planner 侧的标注规矩写进 `write-acceptance-criteria` skill。新增 `test/origin.test.js` 4 个测试，全量 179/179。
 
 ---
 
-## 第三部分：版本演进记录（v0.1 → v0.13）
+## 第三部分：版本演进记录（v0.1 → v0.15）
 
 如果你想追溯每一项机制是在什么背景下长出来的，下面是完整演进脉络：
 
+- **v0.15.0 — 标准出处与审核面**：
+  - 新增 §6.7/§6.8：rubric items 增设 `origin` 出处标记（user/planner/evaluator/human），回答「标准主体是模型生成的，哪些是模型加的、哪些是人加的」——此前无从分辨。
+  - `fh clarify-done` 锁定时打印审核面清单：planner 推导或未标记的 essential/pitfall 条目（`originAuditSurface`，只报告不阻断），人只需审这几条能一票否决的模型私加项，不必逐条读完整份 rubric。
+  - §6.8 完整写下设计论证（错误可定位/有界/可纠正/不被自证放大）与六个已知逻辑漏洞及残余风险（含「origin 是自报的」「REQ 编译误读是全链最薄一环」）。新增 `test/origin.test.js` 4 个测试，全量 **179/179 全绿**。
 - **v0.14.0 — 输入验真：REQ 三层契约与纯度门**：
   - 新增决策 11 与第二部分第 6 节：requirements 只准写用户可观察的需求；设计项下沉为单独编号的 `DES-n`（`designRefs`），测试方法只存在于 rubric items。
   - `src/prd.js` 新增纯度 lint（RQ-L1～L6，挂在编号契约校验旁）：`harness new --prd` 导入时逐条报告并存入 `state.prd.purityFindings`，只报告、不改写原文；`src/rubric.js` 落 `designRefs` / `constraints` 形状校验与 items 的 `designRef` 引用校验（RQ-L7：只挂 DES 的检查项不得为 essential）；阻断半经 `purityGaps` 接入 `checkCoverage`——只有「声称硬约束却无人类批准记录」（RQ-L6）会拦 clarify 锁定，sink 建议在 clarify-done 时只报告不阻断。新增 `test/purity.test.js` 7 个测试，全量 **175/175 全绿**。

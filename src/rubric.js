@@ -7,6 +7,16 @@ import { lintRequirementPurity, CONSTRAINT_CATEGORIES } from './prd.js';
 export const LEVELS = ['essential', 'important', 'optional', 'pitfall'];
 export const KINDS = ['command', 'file', 'grep', 'judge', 'scan', 'verify'];
 export const VERIFY_MODES = ['static', 'interactive', 'human'];
+/**
+ * Item provenance (SPEC §6.7): who this check came from. `user` — the
+ * user asked for this check in so many words during clarification;
+ * `planner` — the planner derived it from a requirement; `evaluator` —
+ * it entered via an accepted refinement suggestion at replan; `human` —
+ * a human added it by hand. Absent means unmarked (rubrics written
+ * before v0.15 keep working); unmarked core items join the audit
+ * surface, because unprovable provenance is what an audit is for.
+ */
+export const ORIGINS = ['user', 'planner', 'evaluator', 'human'];
 export const SCAN_DIMENSIONS = ['structure', 'data', 'logic', 'ui', 'e2e'];
 
 export const LAYERS = ['L1', 'L2', 'L3', 'L4'];
@@ -95,6 +105,9 @@ export function validateRubric(rubric) {
     // items are decided in the review phase, never by the static pass.
     if (it.verify !== undefined && !VERIFY_MODES.includes(it.verify)) {
       throw new Error(`Item ${it.id}: verify must be one of ${VERIFY_MODES.join('/')} (got "${it.verify}").`);
+    }
+    if (it.origin !== undefined && !ORIGINS.includes(it.origin)) {
+      throw new Error(`Item ${it.id}: origin must be one of ${ORIGINS.join('/')} (got "${it.origin}") — who this check came from (SPEC §6.7).`);
     }
     if (it.verify === 'interactive') {
       // An interactive item without an executable assertion is a review
@@ -221,6 +234,31 @@ export function purityGaps(rubric) {
 /** All purity findings (sink suggestions + blocks) for reporting. */
 export function purityFindings(rubric) {
   return lintRequirementPurity(rubric.requirements);
+}
+
+/**
+ * The human audit surface for the standard itself (SPEC §6.7). The
+ * rubric is mostly model-written: the user confirms requirements, the
+ * planner derives the checks. Nobody can re-read every item, so the
+ * kernel names the few a human should actually eyeball before the
+ * contract freezes: core items (essential / pitfall — the ones that can
+ * veto a delivery) whose provenance is the planner's own derivation
+ * (`origin: "planner"`) or unprovable (no origin recorded). Core items
+ * the user asked for (`user`), a human added (`human`), or the
+ * evaluator proposed and the planner answered for in replan-decisions
+ * (`evaluator`) are excluded — each already passed a human checkpoint.
+ * Reporting only: like the purity sink suggestions, this list informs
+ * the clarify confirmation; it never blocks it.
+ */
+export function originAuditSurface(rubric) {
+  const out = [];
+  for (const it of rubric.items ?? []) {
+    if (it.level !== 'essential' && it.level !== 'pitfall') continue;
+    if (it.origin === 'planner' || it.origin === undefined) {
+      out.push({ id: it.id, level: it.level, origin: it.origin ?? 'unmarked', requirement: it.requirement ?? null, description: it.description ?? '' });
+    }
+  }
+  return out;
 }
 
 export const E2E_CATEGORIES = ['core', 'negative', 'boundary', 'crossFeature', 'persistence', 'uiJourney'];

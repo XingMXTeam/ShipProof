@@ -84,7 +84,7 @@ ShipProof 的每一步都有**严格的角色边界**和**落盘可验证的交�
 - `rubric.json`（分层检查项：essential 一票否决、pitfall 红线、weight = 层内加权分份额；另有 designRefs / qualityWaivers / e2eCategories）
 - `pages.json`（走查页面清单）+ `e2e-cases.json`（分类受控的 E2E 用例台账）
 
-**进第 2 步的门**：覆盖门禁 + 纯度门禁通过、rubric 基线快照落盘——此后标准只紧不松，放松必须你批准。
+**进第 2 步的门**：覆盖门禁 + 纯度门禁通过、rubric 基线快照落盘——此后标准只紧不松，放松必须你批准。锁定时还会打印 **origin 审核清单**：每条检查项都带出处标记（`user` 用户亲口要的 / `planner` 模型推导的 / `evaluator` 经 replan 进入的 / `human` 人手加的），其中模型自己推导的核心项会被单独列出来给你过目——标准主体是模型写的，能一票否决的那几条模型私加项，才是人真正要审的（设计论证与已知漏洞见 [SPEC §6.8](./SPEC.md)）。
 
 ### 第 2 步 — 隔离开发与原子提交（`implement` · Developer 🤖）
 

@@ -52,6 +52,16 @@ Every item: `id`, `requirement`, `layer` (L1–L4), `level`, `kind`, and a
 `description` stating the observable behavior and threshold. Evidence
 paths go under `.harness/tasks/<feature>/evaluation/judge-<id>.json`.
 
+Every item also records `origin` — who the check came from: `user`
+(the user asked for this check in so many words during clarification),
+`planner` (you derived it from a requirement), `evaluator` (it entered
+via an accepted refinement suggestion at replan), `human` (a human
+added it by hand). Be honest about it: at `clarify-done` the kernel
+lists every essential/pitfall item marked `planner` (or left unmarked)
+as the audit surface the human eyeballs before the contract freezes —
+marking a derived check as `user` to dodge that list is exactly the
+self-grading this system exists to prevent.
+
 ### Verify modes
 
 Every item also has a verification layer — who or what can actually
