@@ -66,6 +66,77 @@ Every stage in ShipProof has a **fixed role boundary** and produces **verifiable
 | **Step 3** | **3-Layer Verification & Remediation**<br/>`evaluate → review → verify` · Evaluator + Reviewer 🤖 | Independent agents (blind to developer notes) run deterministic code/data/logic/PBT checks (Layer 1) and real browser walkthrough + computed-style DOM audit + SHA-256 tamper locks (Layer 2). Any `fail` or veto triggers `replan → remediate`; passing triggers a fresh-context 2nd confirmation (`2/2`). | • `.harness/verify.json` (real build/lint/test exit codes bound to Git `HEAD`)<br/>• `evaluation/report-*.json` (3-state verdicts, L1–L4 scores, veto log)<br/>• `review/report.json` + desktop/mobile real browser screenshots (SHA-256 bound)<br/>• Targeted remediation commits (e.g., `fix(RB-27)`) |
 | **Step 4** | **30-Second Sign-Off, Ship & Learn**<br/>`done` · 👤 You + Memory | Bundles all Layer 1 & Layer 2 proof into a single offline, double-clickable HTML acceptance report. You review metrics, screenshots, and the sign-off checklist in 30 seconds and merge. Post-merge updates long-term memory and turns past failures into permanent guardrails. | • **Standalone Offline HTML Acceptance Report** (see real example below)<br/>• `harness report <f>` summary + clean PR / merge<br/>• Updated `.harness/overview/` (`sync-overview`) & `.harness/project-rules.json` (`fh learn`) |
 
+### Step 1 — Plan & Contract (`clarify` · Planner + 👤 You)
+
+**What happens, in order**
+
+1. `fh new <feature>` (or `fh new <feature> --prd ./prd.md` to import a finished PRD verbatim — numbering is checked, wording is never rewritten) creates the feature scaffold under `.harness/tasks/<feature>/`.
+2. The planner challenges the problem definition first ([`challenge-and-plan`](./templates/skills/challenge-and-plan/SKILL.md)): 3 trade-off options, sharp clarifying questions, your answers recorded **verbatim**. Greenfield UI detours through [`ui-variants-studio`](./templates/skills/ui-variants-studio/SKILL.md) (3–5 clickable prototypes to pick from); brownfield repos lock the [`brownfield-contract`](./templates/standards/brownfield-contract.md) redlines instead.
+3. The planner compiles the confirmed answers into the contract files below ([`write-prd`](./templates/skills/write-prd/SKILL.md), [`write-quality-vision`](./templates/skills/write-quality-vision/SKILL.md), [`write-tech-design`](./templates/skills/write-tech-design/SKILL.md), [`write-acceptance-criteria`](./templates/skills/write-acceptance-criteria/SKILL.md)). Requirements state **user-observable outcomes only** — design decisions go to `designRefs` (DES-n), test methods go to rubric items, never into a REQ ([SPEC §6](./SPEC.md#6-req-三层契约与纯度门输入验真)).
+4. `fh clarify-done <feature>` runs the gates and freezes the contract: every REQ has an essential check, every layer meets its essential/pitfall quotas, every REQ has an anchored judge item or a reasoned waiver, and any claimed hard constraint carries a human approval record.
+
+**Deliverables** (full examples + field-by-field meanings in the [Deliverables Reference](./docs/deliverables-reference.md))
+
+- `clarification/questions.md` · `answers.md` (your words, untouched) · `summary.md` (confirmed goal / users / main & edge paths)
+- `prd.md` — the `REQ-n` contract · `vision.md` — `REF / ANTI / RL` quality anchors every judge item must cite
+- `tech-design.md` + `plan.md` — design decisions and the human-readable task plan
+- `tasks.json` — atomic tasks, each mapped back to REQs, e.g. `{ "id": "TASK-1", "title": "Notice model: newest-first sort and unread count", "requirements": ["REQ-1"], "checks": ["node --test test/model.test.js"] }`
+- `rubric.json` — layered items (`essential` vetoes, `pitfall` red lines, `weight` = share of the layer score) + `designRefs` + `qualityWaivers` + `e2eCategories`
+- `pages.json` (pages the browser walkthrough must visit) + `e2e-cases.json` (categorized, denominator-controlled E2E cases)
+
+**Gate to Step 2:** coverage + purity gates pass and the rubric baseline is snapshotted — from here the standard can only get stricter, and loosening it needs your explicit approval.
+
+### Step 2 — Isolated Build (`implement` · Developer 🤖)
+
+**What happens, in order**
+
+1. `fh next <feature>` is a pure function of the on-disk state — it tells the developer exactly which task is next, and the role-whitelist packet deliberately **excludes the rubric's grading details**, so the developer builds to the spec instead of gaming the tests.
+2. One task at a time ([`implement-task`](./templates/skills/implement-task/SKILL.md)): implement, run the task's own `checks`, commit atomically. `fh task-done <feature> TASK-n` records the task **and its commit SHA** in `state.json`.
+3. Crash, reboot, or switch sessions at any point — `fh next` resumes from `state.json` alone; nothing lives in chat memory.
+
+**Deliverables**
+
+- Production code + unit / API / Playwright test suites, one atomic commit per task on an isolated branch or worktree
+- `.harness/tasks/<feature>/state.json` — the disk state machine: `phase`, per-task `status` / `attempts` / `commitSha`, append-only `history`, budget counters (see [reference](./docs/deliverables-reference.md) for every field)
+
+**Gate to Step 3:** every task is recorded done at a real commit — evaluation refuses to run on half-finished work.
+
+### Step 3 — 3-Layer Verification & Remediation (`evaluate → review` · Evaluator + Reviewer 🤖)
+
+**What happens, in order**
+
+1. `fh verify` really runs the project's declared checks and records exit codes **bound to the current Git HEAD** in `.harness/verify/last.json` — a rubric `verify` item only ever reads this record, never a self-report.
+2. `fh eval <feature>` scores the rubric deterministically (Layer 1): `command` / `grep` / `file` / `scan` items are decided by the kernel; `judge` items are decided by an independent evaluator who sees the vision anchors and the product, **not** the developer's notes, and must write `{score, note}` evidence files. Verdicts are three-state (`pass / fail / unverified`); an `essential` at 0, a triggered `pitfall`, or an unverified core item **vetoes** the whole run regardless of the weighted score.
+3. Items a static pass cannot decide (`verify: "interactive"` / `"human"`) go to the reviewer via `fh review-pack` → real browser operation against written assertions → `fh review-merge`, with every artifact SHA-256-bound so post-review tampering voids the conclusion (Layer 2).
+4. `fail` or veto routes to `replan` (rubric may only tighten; the evaluator may suggest refinements) → `remediate` (targeted fixes like `fix(RB-27)`) → re-evaluate. `incomplete` (only evidence missing) routes to evidence completion **without burning a remediation cycle**. A pass must repeat in a fresh context (`2/2`) before it counts.
+
+**Deliverables**
+
+- `.harness/verify.json` + `.harness/verify/last.json` — check manifest and HEAD-bound run records
+- `evaluation/report-*.json` — `{ verdict, verdictReason, score, layers, vetoed[], unverified[], results[] }` per item, e.g. a vetoed run says `"verdict": "fail", "verdictReason": "veto"` even at score 0.83 (field meanings in the [reference](./docs/deliverables-reference.md))
+- `evaluation/judge-rb-<n>.json` — judge evidence: `score` ∈ {0, 0.5, 1}, anchor-cited `note`, `artifacts[]`
+- `review/` pack + report — interactive verdicts with SHA-256 artifact bindings, plus desktop/mobile screenshots
+- Targeted remediation commits and `replan-decisions.json` when the standard itself was tightened
+
+**Gate to Step 4:** verdict `pass` confirmed twice in fresh contexts, zero vetoes, zero unverified items.
+
+### Step 4 — 30-Second Sign-Off, Ship & Learn (`done` · 👤 You + Memory)
+
+**What happens, in order**
+
+1. The kernel bundles all Layer 1 + Layer 2 proof into **one offline HTML acceptance report** (real example below) — verdict, per-layer scores, embedded screenshots, verify records, the atomic commit list, and the sign-off checklist for the things only a human may decide (`verify: "human"`: taste, brand fit, production risk).
+2. You spend ~30 seconds on that single page and merge the PR. No other file needs to be opened.
+3. After merge, [`sync-overview`](./templates/skills/sync-overview/SKILL.md) updates the project overview memory, and `fh learn` mines past failure reports into permanent project-wide guardrails — the same bug class can never silently recur.
+
+**Deliverables**
+
+- **Standalone offline HTML acceptance report** (double-click, no server needed)
+- A clean PR / merge + `harness report <feature>` summary
+- `.harness/project-rules.json` — adopted learnings as project-wide pitfall items (`PR-n`, each with its `source` failure report)
+- Updated `.harness/overview/` — narrative project memory for the next session or feature
+
+> 📑 **Every artifact above, with a real example and field-by-field meanings: [docs/deliverables-reference.md](./docs/deliverables-reference.md)** — and a complete worked feature in [`examples/notice-list/`](./examples/notice-list/).
+
 ### 🧾 Real-World Delivery Proof Example (`Visual Studio`)
 
 Below is an **actual Step 4 offline acceptance report** generated by ShipProof on a real project ([`examples/visual-studio-acceptance-report.html`](./examples/visual-studio-acceptance-report.html) — download and double-click to inspect locally with interactive lightbox zoom):
