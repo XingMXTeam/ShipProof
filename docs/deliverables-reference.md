@@ -376,6 +376,34 @@ fail/veto 后走 `replan → remediate`：replan 的标准变更记录在 `repla
 
 ---
 
+## 易混对照：verify.json / last.json / judge-rb-*.json / report-*.json
+
+这四个文件最容易混。一条链分清：**前三个是「证据」，最后一个是「裁决」**——它们在一次验收里是先后被生产、被消费的关系：
+
+```
+fh verify 真跑命令 ──→ verify/last.json（原料 1）
+evaluator 看产品写 ──→ evaluation/judge-rb-*.json（原料 2）
+        └──────┬──────┘
+        fh eval 汇总：现场跑 command/grep + 读上面两份原料
+               ↓
+        evaluation/report-*.json（裁决成品）
+```
+
+| 文件 | 谁写 | 粒度 | 里面是什么 | 角色 |
+| :--- | :--- | :--- | :--- | :--- |
+| `.harness/verify.json` | 人 / planner | 项目级一份 | 要跑哪些命令（`checks[].id` + `command`），不含任何结果 | 声明（体检项目单） |
+| `.harness/verify/last.json` | 内核（真跑后落盘） | 项目级一份 | 每条命令的真实结果：status、退出码、耗时、输出尾巴 + 运行时 git HEAD 的 sha | 证据（化验结果单） |
+| `evaluation/judge-rb-<n>.json` | evaluator（独立上下文） | 每条 judge 项一份 | 单项的分数意见：`score`（0/0.5/1）+ 回指锚点的 `note` + `artifacts` 截图路径 | 证据（专科意见书） |
+| `evaluation/report-<时间戳>.json` | 内核（裁决引擎） | 每次 eval 一份 | 全项 `results[]` + 总分 + 分层分 + `vetoed[]` + `unverified[]` + 最终 `verdict` | 裁决（体检总报告） |
+
+三个关键区别，记住就不会混：
+
+1. **粒度不同**：verify 两份是**项目级**（整个仓库共用一份，管「这个项目整体能不能跑」）；judge 证据与 report 是**功能级**（每个 feature 一套，管「这个功能做没做到合同」）。
+2. **时效不同**：last.json 绑定运行时的 git HEAD——代码一改、HEAD 一变，旧记录自动过期，verify 项会因此判未验证；judge 证据有保鲜期——写在最新代码改动之前的证据算 stale，该项记 unverified；report 是历史快照，永不过期，每次 eval 新生成一份（`report.json` 是最新一份的副本）。
+3. **追责路径**：在 report 里看到某项 fail，顺 `results[].detail` 往回查出处——verify 项查 last.json，judge 项查对应的 judge-rb 文件，command/grep 项就是 eval 当场跑的那条命令/正则。每一分都有出处，这是这套分工的目的。
+
+---
+
 ## Step 4 · Sign-Off, Ship & Learn（签字、上线、沉淀）
 
 ### 离线 HTML 验收报告
