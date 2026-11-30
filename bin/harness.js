@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { DEFAULT_CONFIG, HARNESS_DIR, configPath, featureDir, harnessDir, loadConfig } from '../src/config.js';
 import { createState, loadState, saveState, record, withLock } from '../src/state.js';
-import { loadRubric, rubricPath } from '../src/rubric.js';
+import { loadRubric, rubricPath, purityFindings } from '../src/rubric.js';
 import { evaluateRubric, writeReport, runGateCommands } from '../src/evaluate.js';
 import { buildReviewPackage, writeReviewPackage, loadReviewConclusions, mergeReview } from '../src/review.js';
 import { nextAction, applyEvaluation, checkCoverage, VERDICT_ROUTES } from '../src/orchestrate.js';
@@ -329,6 +329,7 @@ function cmdNew() {
       requirements: prdImport.analysis.requirements.length,
       numberingComplete: prdImport.analysis.numberingComplete,
       missingNumbers: prdImport.analysis.missing,
+      purityFindings: prdImport.analysis.purity,
     };
     record(state, { event: 'prd-imported', from: prdImport.from, requirements: state.prd.requirements, numberingComplete: state.prd.numberingComplete });
   }
@@ -364,8 +365,11 @@ function cmdNew() {
       : a.numberingComplete
         ? `${a.requirements.length} requirement(s) numbered REQ-n with no gaps; rubric.requirements seeded from them`
         : `${a.requirements.length} requirement(s) found but numbering has gaps (missing: ${a.missing.join(', ')}) — the planner completes the numbering in place during clarify`;
+    const purity = a.purity.length === 0
+      ? 'requirements read as pure user-facing requirements'
+      : `${a.purity.length} purity finding(s) — design/test text inside requirement sentences (report only, nothing was rewritten):\n${a.purity.map((f) => `  - ${f.id} ${f.rule} [${f.severity}] ${f.fragment}: ${f.action}`).join('\n')}`;
     print({ ok: true, feature, dir: path.relative(root, dir), prd: state.prd },
-      `Created feature "${feature}" in ${path.relative(root, dir)}/\n- prd.md (imported verbatim from ${prdImport.from})\n- state.json (phase=clarify, prd.source=imported)\n- vision.md (scaffold — quality anchors the planner finalizes during clarification)\n- rubric.json (scaffold — the planner replaces it after clarification)\n- tasks.json (scaffold)\nPRD check: ${numbering}.\nNext: shortened clarify — confirm the imported PRD with the user and fill only its gaps, then finalize vision.md + rubric.json + tasks.json and run: harness clarify-done ${feature}`);
+      `Created feature "${feature}" in ${path.relative(root, dir)}/\n- prd.md (imported verbatim from ${prdImport.from})\n- state.json (phase=clarify, prd.source=imported)\n- vision.md (scaffold — quality anchors the planner finalizes during clarification)\n- rubric.json (scaffold — the planner replaces it after clarification)\n- tasks.json (scaffold)\nPRD check: ${numbering}.\nPurity check: ${purity}.\nNext: shortened clarify — confirm the imported PRD with the user and fill only its gaps, then finalize vision.md + rubric.json + tasks.json and run: harness clarify-done ${feature}`);
     return;
   }
   print({ ok: true, feature, dir: path.relative(root, dir) },
@@ -392,7 +396,9 @@ async function cmdClarifyDone() {
     state.rubricHash = rubricFingerprint(root, feature);
     record(state, { event: 'clarify-done', tasks: state.tasks.length });
     saveState(root, state);
-    print({ ok: true, feature, tasks: state.tasks.length }, `Clarification locked for "${feature}": rubric coverage OK, ${state.tasks.length} task(s) queued. Phase -> implement.`);
+    const sink = purityFindings(loadRubric(root, feature)).filter((f) => f.severity === 'sink');
+    print({ ok: true, feature, tasks: state.tasks.length, puritySink: sink },
+      `Clarification locked for "${feature}": rubric coverage OK, ${state.tasks.length} task(s) queued. Phase -> implement.${sink.length ? `\nPurity report (not blocking): ${sink.length} sink suggestion(s) — design/test text still inside requirement sentences:\n${sink.map((f) => `  - ${f.id} ${f.rule}: ${f.fragment} — ${f.action}`).join('\n')}` : ''}`);
   });
 }
 

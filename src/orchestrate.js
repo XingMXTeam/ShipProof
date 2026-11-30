@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { loadRubric, coverageGaps, e2eCategoryGaps } from './rubric.js';
+import { loadRubric, coverageGaps, e2eCategoryGaps, purityGaps } from './rubric.js';
 import { loadVision, visionProblems } from './vision.js';
 import { featureDir } from './config.js';
 import { record, appendFailureLog } from './state.js';
@@ -150,6 +150,12 @@ export function checkCoverage(root, state) {
   const rubric = tryLoadRubric(root, state.feature);
   if (!rubric) return { ok: false, gaps: [{ requirement: '*', problem: 'rubric.json missing or invalid' }] };
   const gaps = coverageGaps(rubric);
+
+  // Purity gate (SPEC §6.5): only the blocking half of the requirement
+  // purity lint joins this gate — a claimed hard constraint with no
+  // human approval on record. Sink suggestions stay reports (see
+  // purityFindings); a heuristic never blocks a contract on its own.
+  gaps.push(...purityGaps(rubric));
 
   // Quality anchoring: vision.md must exist and be structurally sound,
   // judge items must cite anchors that exist, and every requirement needs

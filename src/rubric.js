@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { featureDir } from './config.js';
 import { ANCHOR_ID } from './vision.js';
+import { lintRequirementPurity, CONSTRAINT_CATEGORIES } from './prd.js';
 
 export const LEVELS = ['essential', 'important', 'optional', 'pitfall'];
 export const KINDS = ['command', 'file', 'grep', 'judge', 'scan', 'verify'];
@@ -54,6 +55,32 @@ export function validateRubric(rubric) {
     if (!r.id) throw new Error('Every requirement needs an id.');
     if (reqIds.has(r.id)) throw new Error(`Duplicate requirement id: ${r.id}`);
     reqIds.add(r.id);
+    // Hard constraints (SPEC §6.3): the record's *shape* is validated
+    // here like everything else in the rubric; whether a human actually
+    // approved it is a gate question (purityGaps), not a shape question.
+    if (r.constraints !== undefined) {
+      if (!Array.isArray(r.constraints)) throw new Error(`Requirement ${r.id}: constraints must be an array.`);
+      for (const c of r.constraints) {
+        if (!CONSTRAINT_CATEGORIES.includes(c.category ?? c.kind)) throw new Error(`Requirement ${r.id}: constraint category must be one of ${CONSTRAINT_CATEGORIES.join('/')}.`);
+        if (!String(c.reason ?? '').trim()) throw new Error(`Requirement ${r.id}: a constraint without a plain-language reason is just a technicality in disguise.`);
+      }
+    }
+  }
+  // Design layer (SPEC §6.1): DES-n refs carry the implementation detail
+  // that purity keeps out of requirements. Each must say which
+  // requirement(s) it serves — an orphan design ref is untraceable
+  // detail (RQ-L7).
+  const desIds = new Set();
+  if (rubric.designRefs !== undefined) {
+    if (!Array.isArray(rubric.designRefs)) throw new Error('rubric.designRefs must be an array.');
+    for (const d of rubric.designRefs) {
+      if (!d.id) throw new Error('Every design ref needs an id.');
+      if (desIds.has(d.id)) throw new Error(`Duplicate design ref id: ${d.id}`);
+      desIds.add(d.id);
+      if (!Array.isArray(d.serves) || d.serves.length === 0) throw new Error(`Design ref ${d.id}: serves must name at least one requirement it implements (RQ-L7).`);
+      for (const s of d.serves) if (!reqIds.has(s)) throw new Error(`Design ref ${d.id}: serves unknown requirement "${s}".`);
+      if (!String(d.description ?? '').trim()) throw new Error(`Design ref ${d.id}: needs a description.`);
+    }
   }
   const itemIds = new Set();
   for (const it of rubric.items) {
@@ -84,6 +111,15 @@ export function validateRubric(rubric) {
     }
     if (it.requirement && !reqIds.has(it.requirement)) {
       throw new Error(`Item ${it.id}: maps to unknown requirement "${it.requirement}".`);
+    }
+    if (it.designRef !== undefined) {
+      if (!desIds.has(it.designRef)) throw new Error(`Item ${it.id}: cites unknown design ref "${it.designRef}".`);
+      // RQ-L7: an essential verdict must be earned against a requirement,
+      // never against a design decision alone — otherwise the gate is
+      // grading fidelity to the planner's own blueprint.
+      if (it.level === 'essential' && !it.requirement) {
+        throw new Error(`Item ${it.id}: essential items must map to a requirement; a designRef alone cannot carry an essential check (RQ-L7).`);
+      }
     }
     if (it.kind === 'command' && !it.command) throw new Error(`Item ${it.id}: kind=command needs a command.`);
     if (it.kind === 'verify' && !it.check) throw new Error(`Item ${it.id}: kind=verify needs a check id from .harness/verify.json.`);
@@ -157,6 +193,34 @@ export function coverageGaps(rubric) {
     }
   }
   return gaps;
+}
+
+/**
+ * Purity gate (SPEC §6.5): the blocking half of the requirement purity
+ * lint. Sink suggestions (RQ-L1..L5) are reports for the human at
+ * clarify — they never block, because a heuristic must not hold a
+ * contract hostage. What blocks is a claimed hard constraint whose
+ * approval record is incomplete (RQ-L6): technical text may stay in a
+ * requirement only when a human has actually approved it as a
+ * constraint, and "we meant to get approval" is exactly the gap this
+ * gate exists to close.
+ */
+export function purityGaps(rubric) {
+  const gaps = [];
+  for (const f of lintRequirementPurity(rubric.requirements)) {
+    if (f.severity === 'block') gaps.push({ requirement: f.id, problem: `${f.rule}: ${f.action} (${f.fragment})` });
+  }
+  for (const it of rubric.items ?? []) {
+    if (it.designRef && it.level === 'essential' && !it.requirement) {
+      gaps.push({ requirement: '*', problem: `item ${it.id}: essential check hangs on ${it.designRef} alone — essential verdicts are earned against requirements, not design decisions (RQ-L7)` });
+    }
+  }
+  return gaps;
+}
+
+/** All purity findings (sink suggestions + blocks) for reporting. */
+export function purityFindings(rubric) {
+  return lintRequirementPurity(rubric.requirements);
 }
 
 export const E2E_CATEGORIES = ['core', 'negative', 'boundary', 'crossFeature', 'persistence', 'uiJourney'];

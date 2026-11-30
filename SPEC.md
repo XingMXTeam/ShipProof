@@ -185,6 +185,7 @@ ShipProof/
 │   ├── state.js                   # 磁盘状态读写（原子 write-then-rename，v1→v2 自动迁移）
 │   ├── roles.js                   # 4 角色权限边界与白名单发包（防开发者记录泄露给验收官）
 │   ├── rubric.js                  # 验收清单校验（分母覆盖率、四层权重、必查项约束）
+│   ├── prd.js                     # PRD 导入分析：REQ 编号契约 + 纯度 lint（RQ-L1~L6，只报告不改写）
 │   ├── evaluate.js                # 裁决引擎（三态结果、一票否决 Veto、incomplete 路由）
 │   ├── review.js                  # Layer 2 审查打包、合并与 SHA-256 产物哈希校验
 │   ├── evidence.js                # 证据新鲜度校验、防自报规则、截图有效性校验
@@ -309,7 +310,7 @@ rubric `items` 的 `requirement` 字段仍指向 REQ；如某项实际验的是�
 | RQ-L6 | 技术项出现在 REQ 中但 `constraints` 未标注类别/理由/批准记录 | 停 clarify，等补标注或下沉 |
 | RQ-L7 | DES 未标注 `serves`，或 rubric essential 项只挂 DES 未挂 REQ | 报告孤儿设计/越级检查项，阻断锁定 |
 
-> 落地状态：本节为设计定版；`src/prd.js` 纯度 lint 与 `designRefs` 解析尚未实现，排期见第三部分 v0.14 条目。真实案例（Atoms F3 六条 REQ 的逐条拆解与改写）见 `docs/cases/atoms-f3-req-layering.md`。
+> 落地状态：已实现（v0.14）。纯度 lint 在 `src/prd.js`（`lintRequirementPurity`，随 `analyzePrd` 在 `--prd` 导入时报告并存入 `state.prd.purityFindings`，原文一字不改）；`designRefs` / `constraints` / `designRef` 的形状校验在 `src/rubric.js` 的 `validateRubric`；阻断半（RQ-L6 未批准约束、RQ-L7 essential 只挂 DES）经 `purityGaps` 接入 `checkCoverage` 门禁，clarify-done 锁定时 sink 建议只报告不阻断。真实案例（Atoms F3 六条 REQ 的逐条拆解与改写）见 `docs/cases/atoms-f3-req-layering.md`。
 
 ---
 
@@ -317,9 +318,9 @@ rubric `items` 的 `requirement` 字段仍指向 REQ；如某项实际验的是�
 
 如果你想追溯每一项机制是在什么背景下长出来的，下面是完整演进脉络：
 
-- **v0.14（设计定版，代码待实现）— 输入验真：REQ 三层契约与纯度门**：
+- **v0.14.0 — 输入验真：REQ 三层契约与纯度门**：
   - 新增决策 11 与第二部分第 6 节：requirements 只准写用户可观察的需求；设计项下沉为单独编号的 `DES-n`（`designRefs`），测试方法只存在于 rubric items。
-  - 设计了 `src/prd.js` 纯度 lint（RQ-L1～L7，挂在编号契约校验旁、clarify 锁定前执行）：下沉只给建议，真技术约束走硬约束升格通道（类别 + 理由 + 人类批准）；rubric items 新增可选 `designRef` 字段，只挂 DES 的检查项不得为 essential。**以上为 SPEC 设计，lint 与 `designRefs` 解析尚未落代码，不计入当前测试数。**
+  - `src/prd.js` 新增纯度 lint（RQ-L1～L6，挂在编号契约校验旁）：`harness new --prd` 导入时逐条报告并存入 `state.prd.purityFindings`，只报告、不改写原文；`src/rubric.js` 落 `designRefs` / `constraints` 形状校验与 items 的 `designRef` 引用校验（RQ-L7：只挂 DES 的检查项不得为 essential）；阻断半经 `purityGaps` 接入 `checkCoverage`——只有「声称硬约束却无人类批准记录」（RQ-L6）会拦 clarify 锁定，sink 建议在 clarify-done 时只报告不阻断。新增 `test/purity.test.js` 7 个测试，全量 **175/175 全绿**。
   - 触发案例：Atoms F3 的 6 条 REQ 中仅 5 条含需求成分、且全部混有设计项，另 1 条实为测试方法；逐条拆解与改写收进 `docs/cases/atoms-f3-req-layering.md`。
 - **v0.13.0 — 深度评测引擎与品牌升级为 ShipProof**：
   - 仓库正式由 `momo-agent-skills` 升级更名为 **ShipProof**（突出「先验真、再上线」核心价值）。
