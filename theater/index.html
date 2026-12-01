@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShipProof Theater · 判卷剧场</title>
+<style>
+  :root{
+    --bg:#f6f1e7; --panel:#fffdf7; --ink:#2b2620; --muted:#8a7f6d; --line:#e5dcc8;
+    --gold:#d9a441; --red:#c8402a; --green:#3d8b4f; --gray:#b7ad9c; --blue:#4a6fa5;
+    --shadow:0 2px 10px rgba(80,64,32,.08);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+  header h1{font-size:19px;margin:0;letter-spacing:.5px}
+  header .feat{color:var(--muted);font-size:13px}
+  header .spacer{flex:1}
+  button,select{font:inherit;font-size:13px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px;cursor:pointer}
+  button.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+  label.live{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center;cursor:pointer}
+  /* phase dial */
+  .dial{display:flex;gap:8px;padding:16px 22px 4px;flex-wrap:wrap}
+  .phase{flex:1;min-width:110px;text-align:center;padding:10px 6px;border-radius:14px;border:1.5px solid var(--line);background:var(--panel);color:var(--muted);transition:all .4s}
+  .phase b{display:block;font-size:16px}
+  .phase span{font-size:11px}
+  .phase.now{border-color:var(--gold);color:var(--ink);box-shadow:0 0 0 3px rgba(217,164,65,.25);transform:translateY(-2px)}
+  .phase.passed{border-color:var(--green);color:var(--green);background:#f2f8f1}
+  .phase.failed{border-color:var(--red);color:var(--red);background:#fdf1ee}
+  .scorebar{display:flex;align-items:center;gap:12px;padding:10px 22px 0;font-size:13px;color:var(--muted)}
+  .scorebar .track{flex:1;height:10px;border-radius:99px;background:#eee5d2;overflow:hidden}
+  .scorebar .fill{height:100%;width:0%;background:var(--green);border-radius:99px;transition:width .6s}
+  .scorebar .num{font-size:20px;font-weight:700;color:var(--ink);min-width:64px}
+  .cycle{font-size:12px;border:1px dashed var(--gold);color:#9a7422;border-radius:99px;padding:2px 10px;display:none}
+  main{display:grid;grid-template-columns:1fr 330px;gap:16px;padding:16px 22px 30px;align-items:start}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .stage{background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);min-height:430px;padding:18px;position:relative;overflow:hidden}
+  .stage h2{margin:0 0 12px;font-size:15px;color:var(--muted);font-weight:600}
+  /* contract cards */
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .card{border:1.5px solid var(--line);border-radius:12px;padding:10px;background:#fff;animation:flip .45s both}
+  .card .id{font-weight:700;font-size:13px}
+  .card .desc{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.5;max-height:48px;overflow:hidden}
+  .tag{display:inline-block;font-size:10px;border-radius:99px;padding:1px 7px;margin-left:6px;vertical-align:2px}
+  .tag.essential{background:#fdf3d7;color:#9a7422;border:1px solid var(--gold)}
+  .tag.pitfall{background:#fdeae6;color:var(--red);border:1px solid var(--red)}
+  .tag.important{background:#eef3fa;color:var(--blue);border:1px solid var(--blue)}
+  .tag.optional{background:#f1ede2;color:var(--muted);border:1px solid var(--line)}
+  @keyframes flip{from{transform:rotateX(70deg);opacity:0}to{transform:rotateX(0);opacity:1}}
+  /* tasks */
+  .tasks{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  .task{border:1.5px dashed var(--gray);border-radius:12px;padding:10px 14px;font-size:13px;color:var(--muted);transition:all .3s}
+  .task.done{border-style:solid;border-color:var(--green);color:var(--ink);background:#f2f8f1}
+  /* verdicts */
+  .verdicts{display:flex;flex-direction:column;gap:6px}
+  .vrow{display:flex;gap:10px;align-items:baseline;border:1px solid var(--line);border-radius:10px;padding:7px 12px;background:#fff;font-size:13px;animation:land .3s both}
+  .vrow .id{font-weight:700;min-width:52px}
+  .vrow .detail{color:var(--muted);font-size:11px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .vrow .sc{font-weight:700}
+  .vrow.fail{border-color:var(--red);background:#fdf1ee}
+  .vrow.unverified{opacity:.65;border-style:dashed}
+  @keyframes land{from{transform:translateY(-6px);opacity:0}to{transform:none;opacity:1}}
+  .banner{border-radius:14px;padding:14px 18px;font-size:16px;font-weight:700;margin:12px 0;animation:land .35s both}
+  .banner.pass{background:#e9f5ea;color:var(--green);border:1.5px solid var(--green)}
+  .banner.fail{background:#fdeae6;color:var(--red);border:1.5px solid var(--red)}
+  .banner.info{background:#fdf3d7;color:#9a7422;border:1.5px solid var(--gold)}
+  .banner.note{background:#f1ede2;color:var(--muted);border:1px solid var(--line);font-weight:500;font-size:13px}
+  /* veto */
+  #flash{position:absolute;inset:0;background:rgba(200,64,42,.16);opacity:0;pointer-events:none;z-index:3}
+  #flash.on{animation:flash .8s}
+  @keyframes flash{0%{opacity:0}25%{opacity:1}100%{opacity:0}}
+  .veto{border:2px solid var(--red);background:#fff5f2;border-radius:14px;padding:14px 18px;margin:12px 0;animation:land .4s both}
+  .veto b{color:var(--red)}
+  .veto .reason{font-size:12px;color:#7a463c;line-height:1.6;margin-top:6px}
+  /* settle */
+  .settle{text-align:center;padding:26px 10px}
+  .settle .stamp{display:inline-block;border:3px solid var(--green);color:var(--green);font-size:26px;font-weight:800;border-radius:14px;padding:10px 30px;transform:rotate(-4deg);letter-spacing:4px}
+  .settle .big{font-size:52px;font-weight:800;margin:16px 0 4px}
+  .settle .stats{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+  .settle .stat{border:1px solid var(--line);border-radius:12px;padding:10px 18px;background:#fff}
+  .settle .stat b{display:block;font-size:20px}
+  .settle .stat span{font-size:11px;color:var(--muted)}
+  /* feed */
+  .feed{background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:14px;max-height:76vh;overflow:auto}
+  .feed h2{margin:0 0 10px;font-size:13px;color:var(--muted)}
+  .frow{font-size:12px;padding:6px 8px;border-radius:8px;line-height:1.55;animation:land .25s both}
+  .frow:nth-child(odd){background:#faf6ec}
+  .frow .k{font-weight:700;margin-right:6px}
+  .empty{color:var(--muted);font-size:13px;padding:30px 0;text-align:center}
+  #stageBody{max-height:64vh;overflow-y:auto;padding-right:4px}
+  body.instant *,body.instant *::before,body.instant *::after{animation:none!important;transition:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚖️ ShipProof 判卷剧场</h1>
+  <span class="feat" id="featName">…</span>
+  <span class="spacer"></span>
+  <label class="live"><input type="checkbox" id="liveToggle"> 直播模式（轮询新节拍）</label>
+  <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+  <button id="restart">↺ 重播</button>
+  <button id="playBtn" class="primary">▶ 播放</button>
+</header>
+
+<div class="dial" id="dial"></div>
+<div class="scorebar">
+  <span>本轮得分</span>
+  <div class="track"><div class="fill" id="scoreFill"></div></div>
+  <span class="num" id="scoreNum">—</span>
+  <span class="cycle" id="cycleBadge"></span>
+</div>
+
+<main>
+  <section class="stage" id="stage">
+    <div id="flash"></div>
+    <h2 id="stageTitle">舞台</h2>
+    <div id="stageBody"><div class="empty">点「播放」，看这一局怎么判。</div></div>
+  </section>
+  <aside class="feed"><h2>事件流水</h2><div id="feedBody"></div></aside>
+</main>
+
+<script>
+const PHASES = [
+  ['clarify','立约','clarify'], ['implement','建造','implement'], ['evaluate','判卷','evaluate'],
+  ['review','审查','review'], ['verify','验收','verify'], ['done','结算','done'],
+];
+const $ = (id) => document.getElementById(id);
+let data = null, beats = [], idx = 0, playing = false, timer = null, cycle = 1, vetoTotal = 0, evalRounds = 0, roundOpen = false;
+
+function dialRender(current, failedPhase) {
+  $('dial').innerHTML = PHASES.map(([key, zh]) => {
+    const order = PHASES.findIndex(p => p[0] === current);
+    const mine = PHASES.findIndex(p => p[0] === key);
+    let cls = 'phase';
+    if (key === current) cls += failedPhase ? ' failed' : ' now';
+    else if (order > mine || current === 'done') cls += ' passed';
+    return `<div class="${cls}"><b>${zh}</b><span>${key}</span></div>`;
+  }).join('');
+}
+function feed(kind, text) {
+  const row = document.createElement('div');
+  row.className = 'frow';
+  row.innerHTML = `<span class="k">${kind}</span>${text}`;
+  $('feedBody').prepend(row);
+}
+function setScore(score, pass) {
+  if (score == null) return;
+  $('scoreNum').textContent = score.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  const fill = $('scoreFill');
+  fill.style.width = Math.round(score * 100) + '%';
+  fill.style.background = pass === false ? 'var(--red)' : 'var(--green)';
+}
+function scrollStage() { const b = $('stageBody'); b.scrollTop = b.scrollHeight; }
+function banner(cls, text) {
+  const d = document.createElement('div');
+  d.className = 'banner ' + cls; d.textContent = text;
+  $('stageBody').appendChild(d); scrollStage();
+  return d;
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function applyBeat(b, instant) {
+  const body = $('stageBody');
+  switch (b.type) {
+    case 'contract': {
+      cycle = 1; vetoTotal = 0; evalRounds = 0; roundOpen = false;
+      $('stageTitle').textContent = '立约 · 标准翻牌（' + b.items.length + ' 条检查）';
+      body.innerHTML = '<div class="cards">' + b.items.map((it, i) =>
+        `<div class="card" style="animation-delay:${instant ? 0 : i * 60}ms"><span class="id">${esc(it.id)}</span><span class="tag ${esc(it.level)}">${esc(it.level)}</span><div class="desc">${esc(it.description || it.kind)} · 出处 ${esc(it.origin)}</div></div>`).join('') + '</div>';
+      feed('📜 立约', `合同锁定：${b.requirements.length} 条需求、${b.items.length} 条检查`);
+      dialRender('clarify'); break;
+    }
+    case 'task-done': {
+      roundOpen = false;
+      $('stageTitle').textContent = '建造 · 任务棋盘';
+      let wrap = body.querySelector('.tasks');
+      if (!wrap) { body.innerHTML = '<div class="tasks"></div><div class="verdicts"></div>'; wrap = body.querySelector('.tasks'); }
+      const t = document.createElement('div'); t.className = 'task done';
+      t.textContent = '✓ ' + b.task + (b.title ? ' · ' + b.title : '');
+      wrap.appendChild(t);
+      feed('🔨 建造', `${b.task} 完成${b.commitSha ? '（' + String(b.commitSha).slice(0, 7) + '）' : ''}`);
+      dialRender('implement'); break;
+    }
+    case 'refinement':
+      banner('note', `✎ evaluator 提出标准修订建议 ${b.ids.join('、')}——标准在使用中被挑错了`);
+      feed('✎ 修订', `建议 ${b.ids.join('、')} 待 planner 答复`); break;
+    case 'item-verdict': {
+      if (!roundOpen) {
+        roundOpen = true;
+        $('stageTitle').textContent = b.phase === 'verify' ? '验收 · 逐条过堂' : '判卷 · 逐条过堂';
+        body.innerHTML = '<div class="verdicts"></div>';
+      }
+      const list = body.querySelector('.verdicts');
+      const unverified = b.score == null && b.status !== 'pass' && b.status !== 'fail';
+      const failed = b.score === 0 || b.status === 'fail';
+      const row = document.createElement('div');
+      row.className = 'vrow' + (failed ? ' fail' : unverified ? ' unverified' : '');
+      row.innerHTML = `<span class="id">${esc(b.id)}</span><span class="tag ${esc(b.level)}">${esc(b.level)}</span><span class="detail">${esc(b.detail)}</span><span class="sc">${unverified ? '未验证' : (b.score ?? '')}</span>`;
+      list.appendChild(row); scrollStage();
+      dialRender(b.phase); break;
+    }
+    case 'eval-summary': {
+      roundOpen = false;
+      evalRounds++;
+      setScore(b.score, b.verdict === 'pass');
+      banner(b.verdict === 'pass' ? 'pass' : 'fail',
+        b.verdict === 'pass' ? `✔ 本轮通过 · 得分 ${b.score}${b.consecutivePasses ? ' · 连续通过 ' + b.consecutivePasses + ' 次' : ''}` : `✘ 本轮未通过 · 得分 ${b.score}`);
+      feed(b.verdict === 'pass' ? '⚖️ 判卷' : '⚖️ 判卷', `第 ${evalRounds} 轮评估：${b.verdict}，得分 ${b.score}`);
+      dialRender(b.phase, b.verdict !== 'pass'); break;
+    }
+    case 'veto': {
+      vetoTotal += b.items.length;
+      const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+      for (const v of b.items) {
+        const d = document.createElement('div'); d.className = 'veto';
+        d.innerHTML = `<b>⛔ 一票否决 · ${esc(v.id)}</b><div class="reason">${esc(v.reason)}</div>`;
+        body.appendChild(d); scrollStage();
+        feed('⛔ 否决', `${v.id} 触发一票否决`);
+      }
+      dialRender('evaluate', true); break;
+    }
+    case 'replan':
+      cycle++;
+      $('cycleBadge').style.display = 'inline-block';
+      $('cycleBadge').textContent = `回炉第 ${cycle} 轮`;
+      banner('info', `↩ 回炉重造：planner 接受修订 ${b.accepted.join('、') || '—'}${b.rejected.length ? '，拒绝 ' + b.rejected.join('、') : ''}`);
+      feed('↩ 回炉', `replan 完成，进入第 ${cycle} 轮`); dialRender('implement'); break;
+    case 'remediation':
+      banner('note', `🔧 已修复 ${b.items.join('、')}，重新送审`);
+      feed('🔧 返修', b.items.join('、')); dialRender('implement'); break;
+    case 'routed-to-review':
+      banner('info', '🔍 进入审查：真人/Agent 在真环境里复核未验证项');
+      feed('🔍 审查', `待复核 ${b.pending.length} 项`); dialRender('review'); break;
+    case 'incomplete':
+      banner('note', `⏸ 证据未齐：${b.pending.join('、')} 尚未验证，不计分、不判负`);
+      feed('⏸ 未齐', b.pending.join('、')); break;
+    case 'gate-failed':
+      banner('fail', '✘ 门禁未过，停在这里'); feed('✘ 门禁', b.failedAt || ''); break;
+    case 'paused':
+      banner('info', '⏸ 已暂停：' + (b.reason || '等你出手')); feed('⏸ 暂停', b.reason || ''); break;
+    case 'settle': {
+      $('stageTitle').textContent = '结算';
+      body.innerHTML = `<div class="settle"><div class="stamp">通 关</div><div class="big">${b.score ?? '—'}</div><div style="color:var(--muted)">最终得分</div>
+        <div class="stats">
+          <div class="stat"><b>${b.evalCount ?? evalRounds}</b><span>评估轮数</span></div>
+          <div class="stat"><b>${b.vetoCount ?? vetoTotal}</b><span>一票否决</span></div>
+          <div class="stat"><b>${b.macroCycle ?? cycle}</b><span>回炉轮数</span></div>
+        </div></div>`;
+      setScore(b.score, true);
+      feed('🏁 结算', `done，最终得分 ${b.score}`); dialRender('done'); break;
+    }
+    default:
+      feed('· 记录', b.event || b.type);
+  }
+}
+
+function delayFor(b) {
+  const base = { 'contract': 1400, 'item-verdict': 300, 'eval-summary': 1300, 'veto': 1500, 'settle': 800, 'task-done': 600 }[b.type] ?? 800;
+  return base / Number($('speed').value || 1);
+}
+function step() {
+  if (idx >= beats.length) { pause(); return; }
+  const b = beats[idx++];
+  applyBeat(b, false);
+  if (playing) timer = setTimeout(step, delayFor(b));
+}
+function play() { if (playing || idx >= beats.length) return; playing = true; $('playBtn').textContent = '⏸ 暂停'; step(); }
+function pause() { playing = false; clearTimeout(timer); $('playBtn').textContent = '▶ 播放'; }
+function reset() {
+  pause(); idx = 0; cycle = 1; vetoTotal = 0; evalRounds = 0; roundOpen = false;
+  $('stageBody').innerHTML = '<div class="empty">点「播放」，看这一局怎么判。</div>';
+  $('feedBody').innerHTML = ''; $('stageTitle').textContent = '舞台';
+  $('scoreNum').textContent = '—'; $('scoreFill').style.width = '0%';
+  $('cycleBadge').style.display = 'none'; dialRender('clarify');
+}
+$('playBtn').onclick = () => playing ? pause() : play();
+$('restart').onclick = () => { reset(); play(); };
+
+async function load() {
+  const res = await fetch('events.json', { cache: 'no-store' });
+  data = await res.json();
+  beats = data.beats || [];
+  $('featName').textContent = 'feature · ' + data.feature + '（' + beats.length + ' 个节拍）';
+}
+async function livePoll() {
+  if (!$('liveToggle').checked) return;
+  try {
+    const res = await fetch('events.json', { cache: 'no-store' });
+    const fresh = await res.json();
+    if ((fresh.beats || []).length > beats.length) {
+      beats = fresh.beats;
+      if (!playing && idx < beats.length) play();
+    }
+  } catch { /* file mid-write; next poll retries */ }
+}
+setInterval(livePoll, 2000);
+
+(async () => {
+  await load();
+  dialRender('clarify');
+  if (location.hash === '#end') { document.body.classList.add('instant'); for (const b of beats) { idx++; applyBeat(b, true); } }
+  const m = location.hash.match(/^#beat=(\d+)$/);
+  if (m) { document.body.classList.add('instant'); const n = Math.min(Number(m[1]), beats.length); for (let i = 0; i < n; i++) { idx++; applyBeat(beats[i], true); } }
+})();
+</script>
+</body>
+</html>
