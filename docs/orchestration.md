@@ -127,6 +127,52 @@ Mechanisms behind the table:
   first pass's notes: stale evidence is unverified — it produces no
   score at all, and the item waits for fresh evidence (section 7).
 
+### The three-way separation, and its limits
+
+The slogan behind the table — *whoever writes the standard does not
+grade against it* — is in fact a three-way separation: the planner
+(writes the rubric) never grades, the evaluator (grades) never writes
+product code, and the developer (writes the code) never sees the
+grading details. It holds through four mechanisms, not through prompt
+discipline:
+
+- **Time + freeze.** The rubric is written in clarify, before any
+  implementation exists. `clarify-done` locks a baseline of item levels;
+  afterwards the rubric can change only through `replan`, and only by
+  tightening (section 6).
+- **Information (packet whitelist).** As above: the developer's packet
+  withholds `rubric.json` outright, and on remediation it receives only
+  the open item ids plus the evaluator's one-line observed symptom —
+  the rubric's patterns and commands are stripped, so it builds from
+  the plan, not to the test. The evaluator's packet withholds the
+  implementer's record, so it judges the product, not the story about
+  how the product was built. A leak tripwire stops the run rather than
+  dispatch a judging packet that contains an implementer record.
+- **Authority (role-locked commands).** The evaluator does not even run
+  `harness eval`: it writes judge evidence (score, note, artifacts) and
+  returns; the orchestrator runs `eval` and the kernel's deterministic
+  verdict code computes the score, vetoes and three-state result.
+  Grading itself is split into *producing evidence* and *issuing the
+  verdict*, held by different actors.
+- **One controlled exception.** The evaluator may *propose* rubric
+  changes (`rubricRefinementSuggestions`, section 6) but can never edit
+  the rubric: unanswered suggestions block remediation and route to the
+  planner, who answers each one in `replan-decisions.json`; the kernel
+  then re-checks coverage and refuses any loosening of the locked
+  baseline without a human. Proposal, disposition and veto sit with
+  three different parties.
+
+Limits, stated plainly: the enforcement is mechanical under
+`harness run` (whitelist packets, `HARNESS_ROLE` command locks, the
+leak tripwire). In interactive use, where no `HARNESS_ROLE` is set, the
+separation rests on the role files' hard boundaries and orchestrator
+discipline — it is not cryptographic. The four roles may also be played
+by the same underlying model in fresh sessions: what is isolated is
+context, information and authority, not identity. The separation stops
+an error from flowing back and certifying itself along the
+write-standard → write-code → grade chain; it does not stop a model
+from being wrong in the first place.
+
 ## 5. Verdict → next step (fixed)
 
 `harness routes` prints this table; `harness eval` prints the next action

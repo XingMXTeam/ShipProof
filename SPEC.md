@@ -332,6 +332,14 @@ rubric `items` 的 `requirement` 字段仍指向 REQ；如某项实际验的是�
 3. **错误可纠正且纠正留痕**：标准冻结后只紧不松（baseline 比对），每次变更走 replan-decisions 的提议—答复制；反复出现的失败经 `fh learn` 升格为项目红线，同样要人采纳。
 4. **错误不被自证放大**：写标准的人（planner）不判卷，判卷的人（evaluator）不写实现，写实现的人（developer）看不到评分细则——角色隔离保证任何一方的错误不会自己证明自己对。
 
+这条隔离具体怎么落地（是机制，不是 prompt 里的自觉要求）：
+
+- **时间隔离 + 冻结**：rubric 只能在 clarify 阶段、任何实现代码出现之前由 planner 写出；`clarify-done` 过覆盖与纯度门禁后，内核按 item level 存下锁定 baseline（`rubricFingerprint` / `rubricLevels`，`src/refine.js`）。此后改标准只能走 replan，且只紧不松（见下「受控例外」）。
+- **信息隔离（发包白名单）**：agent 不自己翻文件，内核按角色拼 packet（`buildRolePacket`，`src/roles.js`）。developer 的包里明确 withheld `rubric.json`，只有 task / plan / vision / standards / 技术设计；返修时只给问题条目编号 + evaluator 的一句症状描述，判定细节（pattern、命令）被剥掉——它照计划干活，不照考卷干活。evaluator 的包里有 requirements / rubric / vision / e2e / prd，但 withheld 实现者的记录：`state.json`（commit SHA、尝试次数、history）、`failure-log.md`、`developer/**` 报告、tasks 标题与备注——它只看产品本身，不看「产品是怎么被做出来的」那个故事。发包前 driver 还跑一遍泄漏绊线（`evaluatorLeaks` / `reviewerLeaks`，`src/run.js`）：包里混进 commit SHA、failure-log 或 developer 文件名，直接停跑不发。
+- **权力隔离（命令按角色上锁）**：driver 派活时给子进程设 `HARNESS_ROLE`，内核命令查身份（`requireRole`，`bin/harness.js`）：developer 跑不了 eval、给自己打不了分，evaluator 标不了 task-done。且 evaluator 自己连 `harness eval` 都不许跑——它只写 judge 条目的证据（score + note + artifacts），回来后由 orchestrator 跑 eval，最终裁决由内核的确定性代码 `computeVerdict` 算出（加权分、一票否决、三态）。「判卷」本身被再拆成「出证据」与「下裁决」两半。
+- **受控例外（挑错通道）**：evaluator 对标准并非毫无发言权——判卷时发现标准含糊或漏项，可在证据里附 `rubricRefinementSuggestions`（RS-n），但它不能直接改 rubric。有未答复的 RS，remediate 先被拦住，路由回 planner 在 `replan-decisions.json` 逐条 accepted / rejected（拒绝须给理由）；`replan-done` 再验全答复、覆盖仍过、相对锁定 baseline 没有放松（`looseningChanges`），放松须人类确认。即：evaluator 只有提案权，planner 有处置权，内核与人类有否决权。
+- **边界（写明，不藏）**：上述强制在 `harness run` 驱动模式下是机制级（白名单发包 + 角色锁 + 泄漏绊线）；交互模式下没有 `HARNESS_ROLE` 时，`requireRole` 放行，靠的是角色文件的硬边界与 orchestrator 纪律，不是密码学级隔离。四个角色背后可以是同一个模型——隔离隔的是上下文、信息与权限，不是换了个人；它防的是错误沿「写标准 → 写实现 → 判卷」自证回流，不是防模型本身犯错。
+
 **已知逻辑漏洞（逐条列明，不藏）**：
 
 | # | 漏洞 | 缓解 | 残余风险 |
