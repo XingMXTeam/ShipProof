@@ -155,12 +155,23 @@ export function runLoop(root, feature, config, deps, opts = {}) {
 
     if (action.action === 'evaluate' && !hasJudgeItems(root, feature)) {
       // Purely deterministic rubric: the kernel evaluates, no agent needed.
+      const before = stateSignature(state);
       const r = deps.execKernel(root, ['eval', feature, '--json']);
       // eval exits 1 on a failing verdict — that is routing information,
       // not a driver error. Only an unparseable result is a block.
       let verdict = null;
       try { verdict = JSON.parse(r.stdout).evaluation.verdict; } catch { /* handled below */ }
       if (!verdict) return finish('blocked', `harness eval produced no parseable verdict: ${(r.stderr || '').trim().slice(0, 400)}`);
+      let after = null;
+      try { after = stateSignature(loadState(root, feature)); } catch { /* treated as progress */ }
+      if (after !== null && after === before) {
+        stalls += 1;
+        log.push({ step: 'kernel', action: 'eval', verdict, stalled: true });
+        onStep(log[log.length - 1]);
+        if (stalls >= maxStalls) return finish('stalled', `kernel evaluation stopped changing state (${maxStalls} stalls)`);
+        continue;
+      }
+      stalls = 0;
       log.push({ step: 'kernel', action: 'eval', verdict });
       onStep(log[log.length - 1]);
       continue;
@@ -168,6 +179,12 @@ export function runLoop(root, feature, config, deps, opts = {}) {
 
     if (AGENT_ACTIONS.has(action.action) || action.action === 'evaluate') {
       if (steps >= maxSteps) return finish('max-steps', `agent step budget of ${maxSteps} exhausted — re-run \`harness run ${feature}\` to continue from state`);
+      // Ensure a fresh review package exists before dispatching the reviewer.
+      if (action.action === 'review' && (!state.lastReview?.packageAt || (state.lastReview?.at && state.lastReview.packageAt < state.lastReview.at))) {
+        const pr = deps.execKernel(root, ['review-pack', feature, '--json']);
+        if (pr.status !== 0) return finish('blocked', `harness review-pack failed: ${(pr.stderr || pr.stdout || '').trim().slice(0, 400)}`);
+        try { state = loadState(root, feature); } catch { /* ignore */ }
+      }
       const before = stateSignature(state);
       const packet = buildPacket(root, state, action, { stepId: `${feature}:${state.macroCycle.current}:${steps + 1}:${action.action}` });
       if (packet.role === 'evaluator' || packet.role === 'reviewer') {
@@ -195,6 +212,16 @@ export function runLoop(root, feature, config, deps, opts = {}) {
         let verdict = null;
         try { verdict = JSON.parse(er.stdout).evaluation.verdict; } catch { /* below */ }
         if (!verdict) return finish('blocked', `${kernelCmd[0]} produced no parseable verdict`);
+        let after = null;
+        try { after = stateSignature(loadState(root, feature)); } catch { /* treated as progress */ }
+        if (after !== null && after === before) {
+          stalls += 1;
+          log.push({ step: steps, action: action.action, agentExit: 0, evalVerdict: verdict, stalled: true });
+          onStep(log[log.length - 1]);
+          if (stalls >= maxStalls) return finish('stalled', `agent steps stopped changing the state (${maxStalls} stalls) — the work is stuck, not slow`);
+          continue;
+        }
+        stalls = 0;
         log.push({ step: steps, action: action.action, agentExit: 0, evalVerdict: verdict });
         onStep(log[log.length - 1]);
         continue;

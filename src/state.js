@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync, mkdirSync, appendFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, appendFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { featureDir } from './config.js';
 
@@ -54,11 +54,10 @@ export function saveState(root, state) {
   state.updatedAt = Date.now();
   const file = statePath(root, state.feature);
   mkdirSync(path.dirname(file), { recursive: true });
-  // Write-then-rename keeps a crash mid-write from corrupting the only resume record.
-  const tmp = `${file}.tmp-${process.pid}`;
+  // Atomic write-then-rename keeps a crash mid-write from corrupting the only resume record.
+  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
-  writeFileSync(file, readFileSync(tmp, 'utf8'));
-  rmSync(tmp, { force: true });
+  renameSync(tmp, file);
 }
 
 export function record(state, event) {
@@ -75,15 +74,20 @@ export function appendFailureLog(root, feature, line) {
 export function acquireLock(root, feature) {
   const lockFile = path.join(featureDir(root, feature), '.lock');
   mkdirSync(path.dirname(lockFile), { recursive: true });
-  if (existsSync(lockFile)) {
-    const { pid, at } = JSON.parse(readFileSync(lockFile, 'utf8'));
-    const stale = Date.now() - at > 10 * 60 * 1000;
+  const payload = JSON.stringify({ pid: process.pid, at: Date.now() });
+  try {
+    writeFileSync(lockFile, payload, { flag: 'wx' });
+  } catch (err) {
+    if (err?.code !== 'EEXIST') throw err;
+    let info = null;
+    try { info = JSON.parse(readFileSync(lockFile, 'utf8')); } catch { /* corrupt/half-written lock */ }
+    const stale = !info || (Date.now() - info.at > 10 * 60 * 1000);
     if (!stale) {
-      throw new Error(`Feature "${feature}" is locked by pid ${pid} (lock is ${Math.round((Date.now() - at) / 1000)}s old). If that process is gone, delete ${lockFile}.`);
+      throw new Error(`Feature "${feature}" is locked by pid ${info.pid} (lock is ${Math.round((Date.now() - info.at) / 1000)}s old). If that process is gone, delete ${lockFile}.`);
     }
     rmSync(lockFile, { force: true });
+    writeFileSync(lockFile, payload, { flag: 'wx' });
   }
-  writeFileSync(lockFile, JSON.stringify({ pid: process.pid, at: Date.now() }));
   return () => rmSync(lockFile, { force: true });
 }
 

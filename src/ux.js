@@ -32,7 +32,7 @@ export const ALIASES = {
 /** Commands whose first positional argument is a feature name. */
 export const FEATURE_COMMANDS = new Set([
   'next', 'eval', 'packet', 'report', 'capture', 'visual', 'run', 'resume',
-  'clarify-done', 'task-done', 'remediate-done', 'replan-done', 'done',
+  'clarify-done', 'task-done', 'remediate-done', 'replan-done', 'review-pack', 'review-merge', 'done',
 ]);
 
 const currentFile = (root) => path.join(root, HARNESS_DIR, 'current');

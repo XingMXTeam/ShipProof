@@ -382,6 +382,9 @@ async function cmdClarifyDone() {
   const config = loadConfig(root);
   await withLock(root, feature, async () => {
     const state = loadState(root, feature);
+    if (state.phase !== 'clarify') {
+      fail(`\`harness clarify-done\` is only valid in phase "clarify" (current phase: "${state.phase}").`);
+    }
     const { ok, gaps } = checkCoverage(root, state);
     if (!ok) fail(`Rubric coverage gate failed for "${feature}":\n${gaps.map((g) => `  - ${g.requirement}: ${g.problem}`).join('\n')}\nImplementation may not start until every requirement has an essential check.`);
     const tasksFile = path.join(featureDir(root, feature), 'tasks.json');
@@ -500,6 +503,12 @@ async function cmdTaskDone() {
   const config = loadConfig(root);
   await withLock(root, feature, async () => {
     const state = loadState(root, feature);
+    if (state.phase !== 'implement') {
+      fail(`\`harness task-done\` is only valid in phase "implement" (current phase: "${state.phase}").`);
+    }
+    if (state.remediation?.length && state.pendingRefinements?.length) {
+      fail(`${state.pendingRefinements.length} rubric refinement suggestion(s) must be answered via \`harness replan-done ${feature}\` before implementing tasks.`);
+    }
     const task = state.tasks.find((t) => t.id === taskId);
     if (!task) fail(`No task "${taskId}" in feature "${feature}".`);
     if (task.status === 'done') fail(`Task ${taskId} is already done.`);
@@ -510,8 +519,14 @@ async function cmdTaskDone() {
       if (r.status !== 0) {
         task.attempts += 1;
         record(state, { event: 'task-check-failed', task: taskId, check: cmd, attempts: task.attempts });
+        const maxRetries = config.budgets?.maxTaskRetries ?? 3;
+        if (task.attempts >= maxRetries) {
+          state.phase = 'paused';
+          state.pauseReason = `task ${taskId} retry budget exhausted (${task.attempts}/${maxRetries})`;
+          record(state, { event: 'paused', reason: state.pauseReason });
+        }
         saveState(root, state);
-        fail(`Task check failed for ${taskId}: \`${cmd}\` exited ${r.status}. Attempts: ${task.attempts}/${config.budgets.maxTaskRetries}.`);
+        fail(`Task check failed for ${taskId}: \`${cmd}\` exited ${r.status}. Attempts: ${task.attempts}/${maxRetries}.${state.phase === 'paused' ? ` Feature paused — run \`harness resume ${feature}\` after review.` : ''}`);
       }
     }
     let sha = arg('--sha');
@@ -538,6 +553,9 @@ async function cmdEval() {
   await withLock(root, feature, async () => {
     const state = loadState(root, feature);
     if (!state.clarificationComplete) fail('Clarification is not complete; evaluation has no anchor yet. Finish clarify, then harness clarify-done.');
+    if (state.phase === 'done') fail(`Feature "${feature}" is already done (terminal phase).`);
+    if (state.phase === 'paused') fail(`Feature "${feature}" is paused (${state.pauseReason ?? 'budget exhausted'}). A human must run: harness resume ${feature}`);
+    if (state.phase === 'review') fail(`Feature "${feature}" is in phase "review". Run \`harness review-merge ${feature}\` instead of \`harness eval\`.`);
     const { ok, gaps } = checkCoverage(root, state);
     if (!ok) fail(`Rubric coverage gate failed:\n${gaps.map((g) => `  - ${g.requirement}: ${g.problem}`).join('\n')}`);
     const pendingTasks = state.tasks.filter((t) => t.status !== 'done');
@@ -578,7 +596,7 @@ async function cmdEval() {
     if (added.length) record(state, { event: 'rubric-refinements-recorded', ids: added.map((a) => a.id) });
     const reportFile = writeReport(root, feature, evaluation);
 
-    const willFinish = state.phase === 'verify' || state.consecutivePasses + 1 >= config.autoStop.requiredStablePasses;
+    const willFinish = state.consecutivePasses + 1 >= config.autoStop.requiredStablePasses;
     const gateResult = evaluation.verdict === 'pass' && willFinish
       ? runGateCommands(root, config)
       : { passed: true, failedAt: null, steps: [], skipped: true };
@@ -601,6 +619,7 @@ async function cmdReviewPack() {
   loadConfig(root);
   await withLock(root, feature, async () => {
     const state = loadState(root, feature);
+    if (state.phase !== 'review') fail(`\`harness review-pack\` is only valid in phase "review" (current phase: "${state.phase}").`);
     const reportFile = path.join(featureDir(root, feature), 'evaluation', 'report.json');
     if (!existsSync(reportFile)) fail(`No evaluation report for "${feature}" yet — the review package is built from an evaluation. Run: harness eval ${feature}`);
     const evaluation = JSON.parse(readFileSync(reportFile, 'utf8'));
@@ -625,6 +644,9 @@ async function cmdReviewMerge() {
   await withLock(root, feature, async () => {
     const state = loadState(root, feature);
     if (!state.clarificationComplete) fail('Clarification is not complete; a review merge has no anchor yet. Finish clarify, then harness clarify-done.');
+    if (state.phase !== 'review') fail(`\`harness review-merge\` is only valid in phase "review" (current phase: "${state.phase}").`);
+    const pendingTasks = state.tasks.filter((t) => t.status !== 'done');
+    if (pendingTasks.length) fail(`Not all tasks are recorded done yet (${pendingTasks.map((t) => t.id).join(', ')}).`);
     const rubric = loadRubric(root, feature);
     // Project rules veto every feature, exactly as in `harness eval`.
     const projectRules = loadProjectRules(root).filter((r) => !rubric.items.some((i) => i.id === r.id));
@@ -642,12 +664,15 @@ async function cmdReviewMerge() {
     });
     if (!pkg) fail(`No review package for "${feature}". Run: harness review-pack ${feature}`);
     const reportFile = writeReport(root, feature, evaluation);
-    const willFinish = state.phase === 'verify' || state.consecutivePasses + 1 >= config.autoStop.requiredStablePasses;
+    const willFinish = state.consecutivePasses + 1 >= config.autoStop.requiredStablePasses;
     const gateResult = evaluation.verdict === 'pass' && willFinish
       ? runGateCommands(root, config)
       : { passed: true, failedAt: null, steps: [], skipped: true };
     const routing = applyEvaluation(root, state, config, evaluation, gateResult);
-    state.lastReview = { at: evaluation.at, verdict: evaluation.verdict, pending: evaluation.unverified ?? [], packageAt: pkg.generatedAt, accepted, problems };
+    const remainingReview = (evaluation.results ?? [])
+      .filter((r) => r.status === 'unverified' && (r.verify === 'interactive' || r.verify === 'human'))
+      .map((r) => r.id);
+    state.lastReview = { at: evaluation.at, verdict: evaluation.verdict, pending: remainingReview, packageAt: pkg.generatedAt, accepted, problems };
     record(state, { event: 'review-merged', verdict: evaluation.verdict, accepted, rejected: problems.map((p) => p.id) });
     saveState(root, state);
     const next = nextAction(root, state, config);
@@ -667,7 +692,11 @@ async function cmdRemediateDone() {
   const config = loadConfig(root);
   await withLock(root, feature, async () => {
     const state = loadState(root, feature);
+    if (state.phase !== 'implement') fail(`\`harness remediate-done\` is only valid in phase "implement" (current phase: "${state.phase}").`);
     if (!state.remediation?.length) fail(`Feature "${feature}" has no open remediation items.`);
+    if (state.pendingRefinements?.length) fail(`${state.pendingRefinements.length} rubric refinement suggestion(s) must be answered via \`harness replan-done ${feature}\` before remediating.`);
+    if (state.tasks.some((t) => t.status !== 'done')) fail(`Pending tasks must be completed before recording remediation.`);
+    if (state.remediationFixedAt) fail(`Remediation for "${feature}" is already recorded. Dispatch the evaluator and run: harness eval ${feature}`);
     let sha = arg('--sha');
     if (isGitRepo(root) && config.git.requireCommitPerTask) {
       if (!sha) fail('This is a git repo and requireCommitPerTask is on: commit the fix precisely, then pass --sha <commit>.');
@@ -687,6 +716,7 @@ async function cmdReplanDone() {
   requireRole('replan-done', ['planner']);
   await withLock(root, feature, async () => {
     const state = loadState(root, feature);
+    if (state.phase !== 'implement') fail(`\`harness replan-done\` is only valid in phase "implement" (current phase: "${state.phase}").`);
     const pending = state.pendingRefinements ?? [];
     if (!pending.length) fail(`Feature "${feature}" has no pending rubric refinement suggestions to answer.`);
     const decisionsFile = path.join(featureDir(root, feature), 'replan-decisions.json');
@@ -842,6 +872,9 @@ async function cmdResume() {
     state.phase = 'implement';
     state.macroCycle.max = config.budgets.maxMacroCycles;
     state.macroCycle.current = 1;
+    for (const t of state.tasks ?? []) {
+      if (t.status !== 'done') t.attempts = 0;
+    }
     delete state.pauseReason;
     record(state, { event: 'resumed-by-human' });
     saveState(root, state);

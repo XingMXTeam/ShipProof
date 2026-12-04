@@ -88,24 +88,28 @@ export function applyEvaluation(root, state, config, evaluation, gateResult) {
     if (pendingReview.length) {
       state.consecutivePasses = 0;
       state.remediation = [];
-      state.lastReview = { at: evaluation.at, verdict: evaluation.verdict, pending: unverifiedIds, packageAt: state.lastReview?.packageAt ?? null };
-      record(state, { event: 'routed-to-review', verdict: evaluation.verdict, pending: unverifiedIds });
+      state.lastReview = { at: evaluation.at, verdict: evaluation.verdict, pending: pendingReview, packageAt: state.lastReview?.packageAt ?? null };
+      record(state, { event: 'routed-to-review', verdict: evaluation.verdict, pending: pendingReview });
       state.phase = 'review';
-      return { routed: 'review', pendingReview: unverifiedIds, verdict: evaluation.verdict };
+      return { routed: 'review', pendingReview, verdict: evaluation.verdict };
     }
-    if (evaluation.verdict === 'incomplete') {
+    const openItems = results.filter((r) => r.status !== 'unverified' && r.score < 1).map((r) => r.id);
+    if (evaluation.verdict === 'incomplete' || (openItems.length === 0 && unverifiedIds.length > 0)) {
       state.consecutivePasses = 0;
       state.remediation = [];
+      // Leaving verify ensures Inv_VerifyPassBounds (verify => consecutivePasses >= 1).
+      if (state.phase === 'verify') state.phase = 'implement';
       record(state, { event: 'evaluation-incomplete', pendingEvidence: unverifiedIds });
       return { routed: 're-evaluate', pendingEvidence: unverifiedIds, reason: 'only judge evidence is missing or unusable — a fresh evaluator produces it; nothing here is the developer\'s to fix' };
     }
     // Genuine failure. Unverified items (judge evidence only — the
     // interactive/human ones routed to review above) are not open
     // items: the developer cannot fix a judgment nobody has made.
-    const openItems = results.filter((r) => r.status !== 'unverified' && r.score < 1).map((r) => r.id);
     state.consecutivePasses = 0;
     state.lastFailure = { at: evaluation.at, kind: 'evaluation', vetoed: evaluation.vetoed, openItems };
     appendFailureLog(root, state.feature, `evaluation failed score=${evaluation.score} vetoed=${evaluation.vetoed.map((v) => v.id).join(',') || 'none'} open=${openItems.join(',')}`);
+    // Preserve openItems even when pausing so `harness resume` routes straight to remediation/replan.
+    state.remediation = openItems;
     if (state.macroCycle.current >= (state.macroCycle.max ?? config.budgets.maxMacroCycles)) {
       state.phase = 'paused';
       state.pauseReason = `macro cycle budget exhausted (${state.macroCycle.current} cycles) with evaluation still failing`;
@@ -114,7 +118,6 @@ export function applyEvaluation(root, state, config, evaluation, gateResult) {
     }
     state.macroCycle.current += 1;
     state.phase = 'implement';
-    state.remediation = openItems;
     record(state, { event: 'evaluation-failed', score: evaluation.score, vetoed: evaluation.vetoed, nextMacroCycle: state.macroCycle.current });
     const replan = Boolean(state.pendingRefinements?.length);
     return { routed: replan ? 'replan' : 'remediate', openItems, macroCycle: state.macroCycle.current, ...(replan ? { reason: 'the planner answers the rubric refinement suggestions before the developer fixes the open items' } : {}) };
@@ -126,7 +129,7 @@ export function applyEvaluation(root, state, config, evaluation, gateResult) {
   record(state, { event: 'evaluation-passed', score: evaluation.score, consecutivePasses: state.consecutivePasses, phaseAtEval: state.phase });
 
   const needed = config.autoStop.requiredStablePasses;
-  if (state.phase !== 'verify' && state.consecutivePasses < needed) {
+  if (state.consecutivePasses < needed) {
     state.phase = 'verify';
     return { routed: 'verify', reason: `needs ${needed} stable passes, has ${state.consecutivePasses}; a fresh confirmation evaluation is required` };
   }
@@ -135,10 +138,17 @@ export function applyEvaluation(root, state, config, evaluation, gateResult) {
     state.consecutivePasses = 0;
     state.lastFailure = { at: Date.now(), kind: 'gate', failedAt: gateResult.failedAt };
     appendFailureLog(root, state.feature, `delivery gate failed at: ${gateResult.failedAt}`);
-    state.phase = 'implement';
     state.remediation = ['gate:' + gateResult.failedAt];
-    record(state, { event: 'gate-failed', failedAt: gateResult.failedAt });
-    return { routed: 'remediate', openItems: state.remediation, reason: 'delivery gate failed' };
+    if (state.macroCycle.current >= (state.macroCycle.max ?? config.budgets.maxMacroCycles)) {
+      state.phase = 'paused';
+      state.pauseReason = `macro cycle budget exhausted (${state.macroCycle.current} cycles) with delivery gate failing at ${gateResult.failedAt}`;
+      record(state, { event: 'paused', reason: state.pauseReason });
+      return { routed: 'paused', reason: state.pauseReason };
+    }
+    state.macroCycle.current += 1;
+    state.phase = 'implement';
+    record(state, { event: 'gate-failed', failedAt: gateResult.failedAt, nextMacroCycle: state.macroCycle.current });
+    return { routed: 'remediate', openItems: state.remediation, reason: 'delivery gate failed', macroCycle: state.macroCycle.current };
   }
 
   state.phase = 'done';
